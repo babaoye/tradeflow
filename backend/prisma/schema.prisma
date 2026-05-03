@@ -1,0 +1,475 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum TradeType {
+  plumber
+  electrician
+  hvac
+  cleaner
+  landscaper
+  handyman
+  custom
+}
+
+enum UserRole {
+  admin
+  dispatcher
+  technician
+}
+
+enum JobStatus {
+  unscheduled
+  scheduled
+  in_progress
+  on_hold
+  completed
+  cancelled
+}
+
+enum QuoteStatus {
+  draft
+  sent
+  accepted
+  declined
+  expired
+}
+
+enum InvoiceStatus {
+  draft
+  sent
+  partial
+  paid
+  overdue
+  cancelled
+}
+
+enum SubscriptionPlan {
+  solo
+  small_team
+  growing_team
+}
+
+enum FileType {
+  photo
+  video
+  document
+}
+
+enum SenderType {
+  business
+  customer
+  technician
+}
+
+// ─── Models ───────────────────────────────────────────────────────────────────
+
+model Business {
+  id               String           @id @default(uuid())
+  name             String
+  tradeType        TradeType        @map("trade_type")
+  tradeLabel       String?          @map("trade_label")
+  email            String?
+  phone            String?
+  address          String?
+  city             String?
+  state            String?
+  country          String?
+  postalCode       String?          @map("postal_code")
+  logoUrl          String?          @map("logo_url")
+  taxNumber        String?          @map("tax_number")
+  paymentTerms     String?          @map("payment_terms")
+  subscriptionPlan SubscriptionPlan @default(solo) @map("subscription_plan")
+  stripeCustomerId String?          @map("stripe_customer_id")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  users        User[]
+  tradeConfig  TradeConfig?
+  customers    Customer[]
+  jobs         Job[]
+  quotes       Quote[]
+  invoices     Invoice[]
+  gpsLocations GpsLocation[]
+  auditLogs    AuditLog[]
+  notifications Notification[]
+  messages     Message[]
+  locations    Location[]
+
+  @@index([stripeCustomerId])
+  @@map("businesses")
+}
+
+model Location {
+  id         String   @id @default(uuid())
+  businessId String   @map("business_id")
+  name       String
+  address    String?
+  city       String?
+  state      String?
+  postalCode String?  @map("postal_code")
+  country    String?
+  phone      String?
+  latitude   Decimal? @db.Decimal(10, 8)
+  longitude  Decimal? @db.Decimal(11, 8)
+  isActive   Boolean  @default(true) @map("is_active")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  users    User[]
+  jobs     Job[]
+
+  @@index([businessId])
+  @@map("locations")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  businessId   String   @map("business_id")
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  firstName    String?  @map("first_name")
+  lastName     String?  @map("last_name")
+  role         UserRole @default(technician)
+  phone        String?
+  avatarUrl    String?  @map("avatar_url")
+  isActive          Boolean   @default(true) @map("is_active")
+  twoFaEnabled      Boolean   @default(false) @map("two_fa_enabled")
+  twoFaSecret       String?   @map("two_fa_secret")
+  twoFaSecretTemp   String?   @map("two_fa_secret_temp")
+  resetToken        String?   @map("reset_token")
+  resetTokenExpiry  DateTime? @map("reset_token_expiry")
+  expoPushToken     String?   @map("expo_push_token")
+  locationId        String?   @map("location_id")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  business        Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  location        Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  assignedJobs    Job[]           @relation("AssignedJobs")
+  createdJobs     Job[]           @relation("CreatedJobs")
+  jobAttachments  JobAttachment[]
+  createdQuotes   Quote[]
+  createdInvoices Invoice[]
+  timeEntries     TimeEntry[]
+  gpsLocations    GpsLocation[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+
+  @@index([email])
+  @@index([businessId])
+  @@map("users")
+}
+
+model TradeConfig {
+  id                 String   @id @default(uuid())
+  businessId         String   @unique @map("business_id")
+  jobTypes           Json     @map("job_types")
+  serviceCategories  Json     @map("service_categories")
+  checklistTemplates Json     @map("checklist_templates")
+  invoiceLineItems   Json     @map("invoice_line_items")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("trade_configs")
+}
+
+model Customer {
+  id                 String   @id @default(uuid())
+  businessId         String   @map("business_id")
+  firstName          String   @map("first_name")
+  lastName           String?  @map("last_name")
+  email              String?
+  phone              String?
+  address            String?
+  city               String?
+  state              String?
+  postalCode         String?  @map("postal_code")
+  country            String?
+  notes              String?
+  tags               Json     @default("[]")
+  outstandingBalance Decimal  @default(0) @map("outstanding_balance") @db.Decimal(10, 2)
+  seasonalActive     Boolean  @default(true) @map("seasonal_active")
+  isArchived         Boolean  @default(false) @map("is_archived")
+  portalToken        String?  @unique @map("portal_token")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  jobs     Job[]
+  quotes   Quote[]
+  invoices Invoice[]
+
+  @@index([businessId])
+  @@index([email])
+  @@index([portalToken])
+  @@map("customers")
+}
+
+model Job {
+  id              String    @id @default(uuid())
+  businessId      String    @map("business_id")
+  customerId      String    @map("customer_id")
+  quoteId         String?   @map("quote_id")
+  assignedTo      String?   @map("assigned_to")
+  title           String
+  description     String?
+  jobType         String?   @map("job_type")
+  status          JobStatus @default(unscheduled)
+  scheduledStart  DateTime? @map("scheduled_start")
+  scheduledEnd    DateTime? @map("scheduled_end")
+  actualStart     DateTime? @map("actual_start")
+  actualEnd       DateTime? @map("actual_end")
+  address         String?
+  city            String?
+  state           String?
+  postalCode      String?   @map("postal_code")
+  latitude        Decimal?  @db.Decimal(10, 8)
+  longitude       Decimal?  @db.Decimal(11, 8)
+  checklist       Json      @default("[]")
+  notes           String?
+  internalNotes   String?   @map("internal_notes")
+  isRecurring     Boolean   @default(false) @map("is_recurring")
+  recurrenceRule  String?   @map("recurrence_rule")
+  recurrenceActive Boolean  @default(true) @map("recurrence_active")
+  totalCost       Decimal?  @map("total_cost") @db.Decimal(10, 2)
+  estimatedMargin Decimal?  @map("estimated_margin") @db.Decimal(10, 2)
+  createdBy       String    @map("created_by")
+  locationId      String?   @map("location_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  business    Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  location    Location?       @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  customer    Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  quote       Quote?          @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  assignee    User?           @relation("AssignedJobs", fields: [assignedTo], references: [id], onDelete: SetNull)
+  creator     User            @relation("CreatedJobs", fields: [createdBy], references: [id], onDelete: Restrict)
+  attachments JobAttachment[]
+  invoices    Invoice[]
+  timeEntries TimeEntry[]
+  messages    Message[]
+
+  @@index([businessId])
+  @@index([customerId])
+  @@index([assignedTo])
+  @@index([status])
+  @@index([scheduledStart])
+  @@index([locationId])
+  @@map("jobs")
+}
+
+model JobAttachment {
+  id         String   @id @default(uuid())
+  jobId      String   @map("job_id")
+  uploadedBy String   @map("uploaded_by")
+  fileType   FileType @map("file_type")
+  fileUrl    String   @map("file_url")
+  fileName   String?  @map("file_name")
+  fileSize   Int?     @map("file_size")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  job      Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  uploader User @relation(fields: [uploadedBy], references: [id], onDelete: Restrict)
+
+  @@map("job_attachments")
+}
+
+model Quote {
+  id          String      @id @default(uuid())
+  businessId  String      @map("business_id")
+  customerId  String      @map("customer_id")
+  quoteNumber String      @unique @map("quote_number")
+  title       String?
+  status      QuoteStatus @default(draft)
+  lineItems   Json        @map("line_items")
+  subtotal    Decimal?    @db.Decimal(10, 2)
+  taxRate     Decimal?    @map("tax_rate") @db.Decimal(5, 2)
+  taxAmount   Decimal?    @map("tax_amount") @db.Decimal(10, 2)
+  total       Decimal?    @db.Decimal(10, 2)
+  totalCost       Decimal?    @map("total_cost") @db.Decimal(10, 2)
+  estimatedMargin Decimal?    @map("estimated_margin") @db.Decimal(10, 2)
+  notes       String?
+  expiryDate  DateTime?   @map("expiry_date") @db.Date
+  sentAt      DateTime?   @map("sent_at")
+  acceptedAt  DateTime?   @map("accepted_at")
+  declinedAt  DateTime?   @map("declined_at")
+  createdBy   String      @map("created_by")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  creator  User     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  jobs     Job[]
+
+  @@index([businessId])
+  @@index([customerId])
+  @@index([status])
+  @@map("quotes")
+}
+
+model Invoice {
+  id                     String        @id @default(uuid())
+  businessId             String        @map("business_id")
+  customerId             String        @map("customer_id")
+  jobId                  String?       @map("job_id")
+  invoiceNumber          String        @unique @map("invoice_number")
+  status                 InvoiceStatus @default(draft)
+  lineItems              Json          @map("line_items")
+  subtotal               Decimal?      @db.Decimal(10, 2)
+  taxRate                Decimal?      @map("tax_rate") @db.Decimal(5, 2)
+  taxAmount              Decimal?      @map("tax_amount") @db.Decimal(10, 2)
+  total                  Decimal?      @db.Decimal(10, 2)
+  template               String        @default("modern")
+  amountPaid             Decimal       @default(0) @map("amount_paid") @db.Decimal(10, 2)
+  balanceDue             Decimal?      @map("balance_due") @db.Decimal(10, 2)
+  dueDate                DateTime?     @map("due_date") @db.Date
+  sentAt                 DateTime?     @map("sent_at")
+  paidAt                 DateTime?     @map("paid_at")
+  stripePaymentIntentId  String?       @map("stripe_payment_intent_id")
+  notes                  String?
+  createdBy              String        @map("created_by")
+  createdAt              DateTime      @default(now()) @map("created_at")
+  updatedAt              DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  job      Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  creator  User     @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([businessId])
+  @@index([customerId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("invoices")
+}
+
+model TimeEntry {
+  id               String    @id @default(uuid())
+  jobId            String    @map("job_id")
+  userId           String    @map("user_id")
+  clockIn          DateTime  @map("clock_in")
+  clockOut         DateTime? @map("clock_out")
+  breakMinutes     Int       @default(0) @map("break_minutes")
+  totalMinutes     Int?      @map("total_minutes")
+  isOvertime       Boolean   @default(false) @map("is_overtime")
+  clockInLat       Decimal?  @map("clock_in_lat") @db.Decimal(10, 8)
+  clockInLng       Decimal?  @map("clock_in_lng") @db.Decimal(11, 8)
+  clockOutLat      Decimal?  @map("clock_out_lat") @db.Decimal(10, 8)
+  clockOutLng      Decimal?  @map("clock_out_lng") @db.Decimal(11, 8)
+  geofenceVerified Boolean   @default(false) @map("geofence_verified")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([jobId])
+  @@index([userId])
+  @@map("time_entries")
+}
+
+model GpsLocation {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  businessId  String   @map("business_id")
+  latitude    Decimal  @db.Decimal(10, 8)
+  longitude   Decimal  @db.Decimal(11, 8)
+  accuracy    Decimal? @db.Decimal(8, 2)
+  recordedAt  DateTime @map("recorded_at")
+
+  // Relations
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([businessId])
+  @@index([recordedAt])
+  @@map("gps_locations")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  businessId  String   @map("business_id")
+  userId      String   @map("user_id")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  changes     Json?
+  ipAddress   String?  @map("ip_address")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([businessId])
+  @@index([entityType])
+  @@index([entityId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id          String    @id @default(uuid())
+  businessId  String    @map("business_id")
+  userId      String?   @map("user_id")
+  type        String
+  title       String?
+  body        String?
+  data        Json?
+  isRead      Boolean   @default(false) @map("is_read")
+  sentAt      DateTime? @map("sent_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId])
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+model Message {
+  id            String     @id @default(uuid())
+  businessId    String     @map("business_id")
+  jobId         String?    @map("job_id")
+  senderType    SenderType @map("sender_type")
+  senderId      String     @map("sender_id")
+  recipientType SenderType @map("recipient_type")
+  recipientId   String     @map("recipient_id")
+  body          String
+  isRead        Boolean    @default(false) @map("is_read")
+  createdAt     DateTime   @default(now()) @map("created_at")
+
+  // Relations
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  job      Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@index([businessId])
+  @@index([jobId])
+  @@map("messages")
+}
